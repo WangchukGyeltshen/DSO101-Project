@@ -127,7 +127,7 @@ const config = {
       "value": "prisma-client-js"
     },
     "output": {
-      "value": "C:\\Users\\lenov\\Desktop\\DSO101-Project\\backend\\generated\\prisma",
+      "value": "/app/backend/generated/prisma",
       "fromEnvVar": null
     },
     "config": {
@@ -136,12 +136,16 @@ const config = {
     "binaryTargets": [
       {
         "fromEnvVar": null,
-        "value": "windows",
+        "value": "linux-musl-openssl-3.0.x",
         "native": true
+      },
+      {
+        "fromEnvVar": null,
+        "value": "linux-musl-openssl-3.0.x"
       }
     ],
     "previewFeatures": [],
-    "sourceFilePath": "C:\\Users\\lenov\\Desktop\\DSO101-Project\\backend\\prisma\\schema.prisma",
+    "sourceFilePath": "/app/backend/prisma/schema.prisma",
     "isCustomOutput": true
   },
   "relativeEnvPaths": {
@@ -164,8 +168,8 @@ const config = {
       }
     }
   },
-  "inlineSchema": "generator client {\n  provider = \"prisma-client-js\"\n  output   = \"../generated/prisma\"\n}\n\ndatasource db {\n  provider = \"mongodb\"\n  url      = env(\"DATABASE_URL\")\n}\n\nmodel User {\n  id        String   @id @default(auto()) @map(\"_id\") @db.ObjectId\n  email     String   @unique\n  password  String\n  createdAt DateTime @default(now())\n  tasks     Task[]\n}\n\nmodel Task {\n  id        String   @id @default(auto()) @map(\"_id\") @db.ObjectId\n  title     String\n  completed Boolean  @default(false)\n  createdAt DateTime @default(now())\n  userId    String   @db.ObjectId\n  user      User     @relation(fields: [userId], references: [id])\n}\n",
-  "inlineSchemaHash": "bc5e0f91a00c23c34a16557112d21775c41cdba7463fc7dbd97483bbce6ebece",
+  "inlineSchema": "generator client {\n  provider      = \"prisma-client-js\"\n  output        = \"../generated/prisma\"\n  binaryTargets = [\"native\", \"linux-musl-openssl-3.0.x\"]\n}\n\ndatasource db {\n  provider = \"mongodb\"\n  url      = env(\"DATABASE_URL\")\n}\n\nmodel User {\n  id        String   @id @default(auto()) @map(\"_id\") @db.ObjectId\n  email     String   @unique\n  password  String\n  createdAt DateTime @default(now())\n  tasks     Task[]\n}\n\nmodel Task {\n  id        String   @id @default(auto()) @map(\"_id\") @db.ObjectId\n  title     String\n  completed Boolean  @default(false)\n  createdAt DateTime @default(now())\n  userId    String   @db.ObjectId\n  user      User     @relation(fields: [userId], references: [id])\n}\n",
+  "inlineSchemaHash": "d6afb165bc2cb282e647d66c74353007dc0e791412c607adcdab9d102ab8165c",
   "copyEngine": true
 }
 config.dirname = '/'

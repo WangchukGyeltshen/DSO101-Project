@@ -1,0 +1,30 @@
+version: '3.9'
+
+services:
+  taskflow-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - BACKEND_PORT=3001
+    volumes:
+      # Live reload — mounts your local source into the container
+      - ./frontend:/app/frontend:cached
+      - ./backend:/app/backend:cached
+      # Preserve container's node_modules (don't overwrite with local)
+      - /app/frontend/node_modules
+      - /app/backend/node_modules
+    command: >
+      sh -c "
+        cd /app/backend && npm install && npx prisma generate && PORT=3001 npm run dev &
+        cd /app/frontend && npm install && npm run dev -- -p 3000
+      "
+    ports:
+      - '3000:3000'
+      - '3001:3001'
+
+  mongo:
+    ports:
+      - '27017:27017'
