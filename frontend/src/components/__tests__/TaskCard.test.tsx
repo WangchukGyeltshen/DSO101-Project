@@ -2,37 +2,59 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import TaskCard from '../TaskCard'
 import type { Task } from '@/types'
 
-const task: Task = {
-  id: '1',
-  title: 'Write tests',
+const baseTask: Task = {
+  id: 'task-1',
+  title: 'Write unit tests',
   completed: false,
   createdAt: new Date().toISOString(),
-  userId: 'u1'
+  userId: 'user-1'
 }
 
 describe('TaskCard', () => {
   it('renders the task title', () => {
-    render(<TaskCard task={task} onToggle={jest.fn()} onDelete={jest.fn()} />)
-    expect(screen.getByText('Write tests')).toBeInTheDocument()
+    render(<TaskCard task={baseTask} onToggle={jest.fn()} onDelete={jest.fn()} />)
+    expect(screen.getByText('Write unit tests')).toBeInTheDocument()
   })
 
-  it('calls onToggle when checkbox is clicked', () => {
+  it('renders an unchecked checkbox for incomplete task', () => {
+    render(<TaskCard task={baseTask} onToggle={jest.fn()} onDelete={jest.fn()} />)
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
+  it('renders a checked checkbox for completed task', () => {
+    render(
+      <TaskCard
+        task={{ ...baseTask, completed: true }}
+        onToggle={jest.fn()}
+        onDelete={jest.fn()}
+      />
+    )
+    expect(screen.getByRole('checkbox')).toBeChecked()
+  })
+
+  it('applies line-through style when completed', () => {
+    render(
+      <TaskCard
+        task={{ ...baseTask, completed: true }}
+        onToggle={jest.fn()}
+        onDelete={jest.fn()}
+      />
+    )
+    expect(screen.getByText('Write unit tests')).toHaveClass('line-through')
+  })
+
+  it('calls onToggle with task id when checkbox is clicked', () => {
     const onToggle = jest.fn()
-    render(<TaskCard task={task} onToggle={onToggle} onDelete={jest.fn()} />)
+    render(<TaskCard task={baseTask} onToggle={onToggle} onDelete={jest.fn()} />)
     fireEvent.click(screen.getByRole('checkbox'))
-    expect(onToggle).toHaveBeenCalledWith('1')
+    expect(onToggle).toHaveBeenCalledTimes(1)
+    expect(onToggle).toHaveBeenCalledWith('task-1')
   })
 
-  it('calls onDelete when delete is clicked', () => {
+  it('calls onDelete with task id when delete is clicked', () => {
     const onDelete = jest.fn()
-    render(<TaskCard task={task} onToggle={jest.fn()} onDelete={onDelete} />)
+    render(<TaskCard task={baseTask} onToggle={jest.fn()} onDelete={onDelete} />)
     fireEvent.click(screen.getByText('Delete'))
-    expect(onDelete).toHaveBeenCalledWith('1')
-  })
-
-  it('shows strikethrough when task is completed', () => {
-    const completed = { ...task, completed: true }
-    render(<TaskCard task={completed} onToggle={jest.fn()} onDelete={jest.fn()} />)
-    expect(screen.getByText('Write tests')).toHaveClass('line-through')
+    expect(onDelete).toHaveBeenCalledWith('task-1')
   })
 })
