@@ -1,0 +1,285 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  DOCKER_IMAGE: ${{ secrets.DOCKER_USERNAME }}/taskflow-app
+  NODE_VERSION: '20'
+
+jobs:
+
+# ─────────────────────────────────────────────────────────────
+# JOB 1 — LINT
+# Runs ESLint on both frontend and backend
+# ─────────────────────────────────────────────────────────────
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: cd frontend && npm ci
+
+      - name: Lint frontend
+        run: cd frontend && npm run lint
+
+      - name: Install backend dependencies
+        run: cd backend && npm ci
+
+      - name: Lint backend
+        run: cd backend && npm run lint
+
+# ─────────────────────────────────────────────────────────────
+# JOB 2 — TEST
+# Runs Jest on both frontend and backend, uploads coverage
+# ─────────────────────────────────────────────────────────────
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: cd backend && npm ci
+
+      - name: Run backend tests with coverage
+        run: cd backend && npm test -- --coverage --ci
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NODE_ENV: test
+
+      - name: Install frontend dependencies
+        run: cd frontend && npm ci
+
+      - name: Run frontend tests with coverage
+        run: cd frontend && npm test -- --coverage --ci
+        env:
+          NODE_ENV: test
+
+      - name: Upload backend coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./backend/coverage/lcov.info
+          flags: backend
+          name: backend-coverage
+
+      - name: Upload frontend coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./frontend/coverage/lcov.info
+          flags: frontend
+          name: frontend-coverage
+
+# ─────────────────────────────────────────────────────────────
+# JOB 3 — SECURITY SCAN
+# Runs Snyk to check for vulnerable dependencies
+# ─────────────────────────────────────────────────────────────
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install backend dependencies
+        run: cd backend && npm ci
+
+      - name: Run Snyk scan on backend
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high --file=backend/package.json
+
+      - name: Install frontend dependencies
+        run: cd frontend && npm ci
+
+      - name: Run Snyk scan on frontend
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high --file=frontend/package.json
+
+# ─────────────────────────────────────────────────────────────
+# JOB 4 — SONARCLOUD
+# Static code analysis — runs in parallel with security scan
+# ─────────────────────────────────────────────────────────────
+  sonarcloud:
+    name: SonarCloud Analysis
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # SonarCloud needs full git history for blame data
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install and test backend (for coverage)
+        run: cd backend && npm ci && npm test -- --coverage --ci
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NODE_ENV: test
+
+      - name: Install and test frontend (for coverage)
+        run: cd frontend && npm ci && npm test -- --coverage --ci
+        env:
+          NODE_ENV: test
+
+      - name: Run SonarCloud scan
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+# ─────────────────────────────────────────────────────────────
+# JOB 5 — BUILD & PUSH
+# Builds the Docker image and pushes to Docker Hub
+# Only runs on push (not pull requests)
+# ─────────────────────────────────────────────────────────────
+  build-push:
+    name: Build & Push Docker Image
+    runs-on: ubuntu-latest
+    needs: [security-scan, sonarcloud]
+    if: github.event_name == 'push'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Extract metadata for Docker tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.DOCKER_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=staging,enable=${{ github.ref == 'refs/heads/develop' }}
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          dockerfile: Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Cache layers between builds — dramatically speeds up CI
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+# ─────────────────────────────────────────────────────────────
+# JOB 6 — DEPLOY STAGING
+# Runs only on pushes to develop branch
+# ─────────────────────────────────────────────────────────────
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: build-push
+    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
+    environment: staging
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to staging
+        run: |
+          echo "Deploying image: ${{ env.DOCKER_IMAGE }}:staging"
+          echo "Deployment target: staging environment"
+          # Replace this block with your actual deploy command, e.g.:
+          # ssh user@staging-server "
+          #   docker pull ${{ env.DOCKER_IMAGE }}:staging &&
+          #   docker compose -f docker-compose.yml up -d
+          # "
+
+      - name: Verify staging deployment
+        run: |
+          echo "Verifying staging health..."
+          # curl -f https://staging.yourapp.com/api/health || exit 1
+
+# ─────────────────────────────────────────────────────────────
+# JOB 7 — DEPLOY PRODUCTION
+# Runs only on pushes to main branch
+# ─────────────────────────────────────────────────────────────
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    needs: build-push
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: production
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to production
+        run: |
+          echo "Deploying image: ${{ env.DOCKER_IMAGE }}:latest"
+          echo "Deployment target: production environment"
+          # Replace this block with your actual deploy command, e.g.:
+          # ssh user@prod-server "
+          #   docker pull ${{ env.DOCKER_IMAGE }}:latest &&
+          #   docker compose -f docker-compose.yml up -d
+          # "
+
+      - name: Verify production deployment
+        run: |
+          echo "Verifying production health..."
+          # curl -f https://yourapp.com/api/health || exit 1
